@@ -78,6 +78,15 @@ local Themes = {
         Background = rgb(14, 10, 11), Sidebar = rgb(16, 11, 12), Card = rgb(22, 15, 16), CardHover = rgb(30, 19, 21),
         Inner = rgb(17, 12, 13), Box = rgb(32, 21, 23), Stroke = rgb(48, 28, 31), WelcomeBase = rgb(20, 13, 14),
     },
+    -- Apple: frosted glass (see-through surfaces + background blur), iOS dark-mode colors
+    Apple = {
+        Glass = true,
+        Accent = rgb(10, 132, 255), StrokeHover = rgb(90, 150, 220), Tint = rgb(30, 50, 80), Shine = rgb(200, 228, 255),
+        Heart = rgb(255, 69, 58), OnAccent = rgb(255, 255, 255), LogoTop = rgb(255, 255, 255),
+        Text = rgb(255, 255, 255), SubText = rgb(160, 160, 168),
+        Background = rgb(28, 28, 32), Sidebar = rgb(40, 40, 46), Card = rgb(58, 58, 64), CardHover = rgb(74, 74, 80),
+        Inner = rgb(46, 46, 52), Box = rgb(84, 84, 90), Stroke = rgb(250, 250, 252), WelcomeBase = rgb(44, 44, 50),
+    },
 }
 
 local Theme = {}
@@ -185,6 +194,39 @@ end
 local function Opt(o)
     if type(o) == "string" then return { Title = o } end
     return o or {}
+end
+
+-- Glass themes (Apple): makes theme-colored surfaces see-through and strokes into soft
+-- white hairlines. Watches the whole tree, so popups / dropdowns / notifications get it too.
+local WHITE = Color3.new(1, 1, 1)
+local function GlassAlpha(obj)
+    local c = obj.BackgroundColor3
+    if c == Theme.Background then return 0.3
+    elseif c == Theme.Sidebar then return 0.6
+    elseif c == Theme.Card or c == Theme.CardHover then return 0.45
+    elseif c == Theme.Inner or c == Theme.Box then return 0.5
+    elseif c == Theme.Stroke then return 0.88
+    elseif c == WHITE and obj:FindFirstChildOfClass("UIGradient") then return 0.35 -- welcome card
+    end
+end
+
+local function GlassApply(obj)
+    if not Theme.Glass or not obj.Parent then return end
+    if obj:IsA("GuiObject") then
+        if obj.BackgroundTransparency == 0 then
+            local a = GlassAlpha(obj)
+            if a then obj.BackgroundTransparency = a end
+        end
+    elseif obj:IsA("UIStroke") then
+        if obj.Color == Theme.Stroke and obj.Transparency == 0 then obj.Transparency = 0.8 end
+    end
+end
+
+local function Glassify(root)
+    GlassApply(root)
+    for _, d in ipairs(root:GetDescendants()) do GlassApply(d) end
+    -- deferred: children (gradients, strokes) are often added right after their parent
+    root.DescendantAdded:Connect(function(d) task.defer(GlassApply, d) end)
 end
 
 --==================================================================--
@@ -594,6 +636,7 @@ local function GetNotifyHolder()
             SortOrder = Enum.SortOrder.LayoutOrder,
         }),
     })
+    Glassify(NotifyHolder)
     return NotifyHolder
 end
 
@@ -2162,6 +2205,13 @@ function Soda:_BuildWindow(cfg)
     pcall(function() if syn and syn.protect_gui then syn.protect_gui(Gui) end end)
     Gui.Parent = Parent
     Window.Gui = Gui
+    Glassify(Gui)
+
+    -- glass themes blur the game behind the hub while it's open
+    local Lighting = game:GetService("Lighting")
+    local oldBlur = Lighting:FindFirstChild("SodaGlassBlur")
+    if oldBlur then oldBlur:Destroy() end
+    local GlassBlur = Theme.Glass and Create("BlurEffect", { Parent = Lighting, Name = "SodaGlassBlur", Size = 0 }) or nil
 
     -- "SodaLogo" = the built-in split logo, anything else = Lucide / rbxassetid / png icon
     local IconName = cfg.Icon or "SodaLogo"
@@ -3644,6 +3694,7 @@ function Soda:_BuildWindow(cfg)
         Scale.Scale = baseScale * 0.92
         Tween(Main, { GroupTransparency = 0 }, 0.35, Enum.EasingStyle.Quint)
         Tween(Scale, { Scale = baseScale }, 0.45, Enum.EasingStyle.Back)
+        if GlassBlur then Tween(GlassBlur, { Size = 14 }, 0.35, Enum.EasingStyle.Quint) end
     end
 
     function Window:Hide()
@@ -3652,6 +3703,7 @@ function Soda:_BuildWindow(cfg)
         self.Visible = false
         Tween(Main, { GroupTransparency = 1 }, 0.25)
         Tween(Scale, { Scale = baseScale * 0.92 }, 0.25)
+        if GlassBlur then Tween(GlassBlur, { Size = 0 }, 0.25) end
         SafeDelay(0.26, function()
             if visToken == token then Main.Visible = false end
         end)
@@ -3669,6 +3721,7 @@ function Soda:_BuildWindow(cfg)
         for _, tw in ipairs(loopTweens) do tw:Cancel() end
         pcall(ContextActionService.UnbindAction, ContextActionService, TOGGLE_ACTION)
         Gui:Destroy()
+        if GlassBlur then GlassBlur:Destroy() end
         if Env.__SodaWindow == self then Env.__SodaWindow = nil end
     end
     Env.__SodaWindow = Window
@@ -3907,17 +3960,9 @@ function Soda:_BuildWindow(cfg)
     return Window
 end
 
---==================================================================--
---          IMAGE DATA (logo pieces, sakura petal, blood drop)      --
---==================================================================--
-
 LOGO_TOP_B64 = "iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAADDPmHLAAAEWUlEQVR42u2d4XHiMBCFX27SgFpwC27BLUAJUAIpIZQAJYQSQglHC27BJeR+IM/sechNwKy8Pn9vxsOvS7i8TytZu1q9fH19CS1Xv/gTAAACAAQACAAQAKCF6XWG3zlh22h10QFIkipJdf5MxvgK/0arlfQmqX0NZHg9eBKj3W3015IukvZTA9Dkx5puv2iHX24R4CxJLxNtBTeSdgPTO+Z795Gf8ue6B6B0BFhJ2mQAdMN4DC9ofkkA6jziVzeMx/SJzC81BezyqK8wfbrXvVvme0eAStK7GfWYH2jkewPQSDow6mOb7wXAKpufzBdBAc33WANscthnVR90zpdjMgjzY4x8Sdr+xPxnArDC/DBh/03S6af/8BlTQCPpA/NDhP03SUcVrAdIeeQnzJ+f+c8A4KDrLh+r/Wnn/IfMHwvAJs/9mD/dyO/GmD9mDVBJ+iT0zzPsPyMC7ExlDubP1PxHAahN6Eczm/OfAcCO0D/fOX/sGqDOcz/mzzjsa0QyaGd2nKb4AyxRdnv3qAnPBfRl2qWNTwsHopW09zD/XgCagilea35nqlgvCwTA9f/8KAClzD9n8k9CkwJQKvwPs1p7LIoDgPfot+ZvGfUKdTq4KfTuf3c+G5UBoCoU+k9eq130OADJGYBucGIVLQyA/ncc2fSJC4DXBozd4z5jR0wAKueFX8rhv8WO5fYIagn/ywYA82ewBiAFvFAAOkYqU4C36Pw1kwjgCQAQBAWgLZQEqrEjbgTwKgKxCaYVdsRdA5QoAul7BqKAEcCzLMlGgQNrgZgR4FJgO7jL5h/Yb4gHQDtI3HhC0Oh69oBFYbAI0BYYmck0M/7UtfcAU4Kj7jkZdND1SHipsvA0aGx8GaxFyB6qbFl4yZp8W4BaZfCGHcS31BCUjQBJ0m/T/DFNkCkctpNfA0G5XMBUVTvJPJ3+3pj6YO9guaeDO1NNtM5TFHLOBl5yFEgBUsN27+CD18Zy6eBjgT2BRyHglbEAAGcTBRTk/DwQFC4I2Zv38C4QBDUQlAHgousxrkh79hYC8gkFegUns2cfqVmkPWe4pY7Rt1m0fS1UUAjW2OxXFHrR9UBnClY13E8H/e0lyLEq+JgXhVEh2ACBf1l4378uBe2zN7zNBDndGfSp6958tEVhHxHoO+R8MGRtXg+7QHsEPQi7/CAnAPoU7THYmsBGo3dTXwAATj93a9q9pICR4J1zCGXuDq7NtTJRro/tBqCeAMB/5PUXSKcgINx1uyYAPPcK+eab9UECgv8bAJmmk6v8Wf3j+Fmiquj/BECm2reHof7G8JJVyIvMG0wJwK1m1P1TTXAtDQAoVm6/GjzJEYa+R3ELAEhsBCEAQACAAAABAAIABAAIABAAIABAAIAAAAEAAgAEAAgAEAAgAEAAgAAAAQACAAQACAAQACAAQACAAAABAAIABAAIABAAIABAAIAAAAEAAgAEAAgAEAAgAEAAgAAAAQACAOSvP8WkTZlMpiI8AAAAAElFTkSuQmCC"
 LOGO_BOTTOM_B64 = "iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAADDPmHLAAAErUlEQVR42u2d0XHiMBCG/zA04BZogZRASvCVQEogJYQSQglQQtyCW6AFl5B7QJrodHA4nL2Wpe+f0dzcPRzg/by7klarp6+vL6FyteARAAACAAQACAAQACAAQACAAAABAAIABAAIABAAIABAAIAAAAEAAgAEAAgAEAAgAEAAgAAAAQACAAQACAAQACAAQACAAAABAAIABAAIABAAIABAAIAAAKWhZQa/Ye1GquqicQaA4bRzo0ocgBiGs6Q2GN1UX+5pxr2CN5KOzvhdwt+z6uEdWkknSY31b1nO3PV746cMwb3vtXKjdiA0DoYWAH72cKsMfoPPZ2oHwWHsnGExc+NXmr+qYPiQsHK5zaf7kxzgxoP7dG9MLjDEXsH/pkbS6xjeYO4ewD+U1BPBR72C9wgbB3uNB7ieRB0z9QRxuOsk7d0AgCh5OjoYcobAe4eD834sBTu1GYeDeJbTSdpK+gCAP9UUCME7IUA3Vwjnvj7QNxy8/U9OkONuYOMeigrxBDsHPQAEOjgIup7LsXOGoHKhYAUA1yFQ5hB0bha0A4DrEOwjl6lMc4L6kVDwVMjVsTvnJrtME0O/9tFKesYD/K195uHg4VBQUk3gvpBwUP/Ew5VWFBpCkOMGkt9K3gLAbb0FU8Rwxy0nEDZ9vUApSaBurBi+BxXFnWEtoEV10S9dFsUA4I6Rti5urgeo70sBhu4nO4alA6CgpmAT1OStBjam5fQzXP18vgctANyv0Yv/ve//sQrAWhmCEH7GL12KS5XzyaCxTvIMnZTt9F21NGbRSgju5h4AnA20Aerk3PHeeDFqzTQwzSmoBQRdEIYAQGVtUIVbxWsAUJIrkiejWQEeIGEILM414gGUbiVzo2lPJwOApq9fJAQU7gUswkAFAGUsOgHAjHsDAAASbeJU3i5kBQAAMPaJ5jMAKNlj7YQAlVt3UANAudoaNbT451QTAKaL/VujaeAZD5Ce6/8IlmgrACjL+EddSrWsehkBQGKNrCyNf7c7OUWhNvG+1ndXcwvj+884pwrAOtPePXFZeHzOwLqFXZIA7FwGXCn/eD/FwZDe8X8KAHZDtDbT/LZ5q1QLTpYTdulQQR5gqraybSoA+Ktduox79ynBcrNzCkvB3vjC+OnVG47tAT6iJU+Mb1NhdO4LwMLI+BXGN809mr6XSyyM3nxk2xegmXI7+B23P+nb3947Ej5mDkDMVxKHT2XdKdRvcdYYf9K5fyPpRcYVQRg/ndi/ty4Jw/jpxP7DI2cNlwPE/Drji5rm1CT6IMOiUF/ZgvHTcP1vj14quRjA7WP8Gbr+R2cB8SWNxPxpXf9Jl16Asrg9vIQbOudm/Fera+Nyvqh5rknfyxBL7Yuebz7GT6PCKFzs6SyOhuH203nrfcL3MuQm26JHHTvGn/6t91O916E/ZFnwbdxzuRq2dcYfpaPYtSQQ409vdP/3Q9BQchQtMX4yTaKqqLv4oU9V75AAYHz7jmBVdIijsTJ8HAK88TG6TM8KnIOWsc2j6/lDeIAtb75ZVu+NHo7JtAzKiFYYX0OfxwuN7kdS9xTGswAAmEfnz1GngUh0CkUAgAAAAQACAAQAKFf9Bvsha7ZlDLO7AAAAAElFTkSuQmCC"
 PETAL_B64 = "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAABcUlEQVR42s1X7XGDMAx9dAOvQEegI6QjZIV0hHaFjkBGoCNkBTICjBCP8PpHXHU+Y2TjJNUdBxijbz3JDUk8k17wZCpR4ACgl/tCXWTNRiStV0vywj8a1bchWO+sfK3CO5I3EXBTzx1Jp9b0nmMtBULhWomBZL/yjSQPW/wbQxWMEmMPwBkj69X9Tb1nJ+FpQ7hfYb7sbQF8pgRseWAUJsiwPvQCALyueSHlgVasLxGu/3GKT5YCXSWs8aUKtJUUcCle/xqKfcUQzCUKXCuGYC4twynI5oeWIQCcC0tQW/+TCqcFiifJ4hIohkDxvKcKPgJstwp38u9cYx44Bh0vRcueU815AJG2mxJ+sfK15IBOqCmC9aH7ncT9Wnsm9AC+E4m4CD/nYEhTMJbHsMFU87V6wZoXFuuzILwpPJiMkQ7nxfqHHEy+Ai848QzueS4Ir0GV3ljKZ48Cbc74XQMHYtRLLryXMtirgNvq9/dWYDf9AnpRLyUAZst/AAAAAElFTkSuQmCC"
 DROP_B64 = "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAABXElEQVR42sWX4Y3DIAyFX7sBK6Qj0BF6I2QFVriO0I7QFbrCdYR0hGSEMoL7o0RCCA5jp4klpEQk+PEBttkREba0vfL/HoDTDLBTEhgAGACHLQhYAF1ovXgUIpK2O33sRUSDdBzpEnQB/2wGwBHAc60l+A1OZ/MALmttQgNgTN59eP5ppSAh4KLZm0SIW4PAmBHgo/4jgOlbBFzYgLnZiyi0EhgKAlIKh+R9EQJ9CD4552IKLQT+m31KwXPD874h7NqK87iPHZ65BP6YAmIKUzgRagK2wXn8jQVwWkKAYzouhWzVEuSSDtc8J0nVCJwKYbe1ahIvgV2g7LMaAd0CAoxGgAe2rYonpQhfy4w1AQ/F5pvxP7SRcBScBHZm5ASic6Hw4Mz+Wv2HWT7fohL8RWWL+++csVtq+FvGUdqoxXmrABBRHy4hJRuJyK1xMZkzXRcd12dtx3/jcqq2N8X89UpQFdBjAAAAAElFTkSuQmCC"
-
---==================================================================--
---                              RETURN                              --
---==================================================================--
 
 return Soda
